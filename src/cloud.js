@@ -149,6 +149,7 @@
     });
   }
   const guardarSub = (id, sub) => FB.setDoc(refPush(), { subs: { [id]: sub } }, { merge: true });
+  const guardarDispar = (dispar) => FB.setDoc(refPush(), { dispar }, { merge: true });
   const treureSub = (id) => FB.updateDoc(refPush(), { ['subs.' + id]: FB.deleteField() });
 
   // Compte d'avisos per a GitHub: es crea sense tancar la sessió actual (app secundària)
@@ -182,7 +183,7 @@
 
   window.Cloud = {
     configurat, init, onAuth, entrar, crearCompte, sortir, recuperar, missatgeError, correuActual,
-    escoltarParella, reclamar, escoltarMoviments, escoltarAgenda, escriure, escoltarPush, prepararVapid, guardarSub, treureSub,
+    escoltarParella, reclamar, escoltarMoviments, escoltarAgenda, escriure, escoltarPush, prepararVapid, guardarSub, treureSub, guardarDispar,
     crearCompteAvisos, EMU,
   };
 })();

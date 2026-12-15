@@ -175,7 +175,7 @@
         (e) => console.warn('Agenda', e)
       )
     );
-    desubs.push(Cloud.escoltarPush((d) => ((estat.push = d || {}), full.dataset.ajustos && pintarAjustos())));
+    desubs.push(Cloud.escoltarPush((d) => ((estat.push = d || {}), revisarServidor(), full.dataset.ajustos && pintarAjustos())));
   }
 
   // ---------- Pintar ----------
@@ -754,10 +754,54 @@
 
   function desar(operacio, avis) {
     const { fet } = Cloud.escriure(operacio, avis);
-    fet.catch((e) => {
+    fet.then(() => avis && dispararAvisos()).catch((e) => {
       console.warn(e);
       toast("⚠️ No s'ha pogut desar", Cloud.missatgeError(e));
     });
+  }
+
+  // ---------- Avisos a l'instant: l'app demana a GitHub que els enviï ara mateix ----------
+  // Fa servir un permís de GitHub (token) que només pot posar en marxa els avisos d'aquest repositori.
+  // Es guarda a Firebase (config/push.dispar), que només poden llegir Bali, Julia i el compte d'avisos.
+  const URL_DISPAR = 'https://api.github.com/repos/josepmartinez05-web/jb/actions/workflows/avisos.yml/dispatches';
+  let tDispar = null;
+  function dispararAvisos(ara) {
+    const token = estat.push && estat.push.dispar && estat.push.dispar.token;
+    if (!token) return Promise.resolve(false);
+    clearTimeout(tDispar);
+    return new Promise((ok) => {
+      // S'espera uns segons per agrupar diversos canvis seguits en un sol enviament
+      tDispar = setTimeout(async () => {
+        try {
+          const r = await fetch(URL_DISPAR, {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ref: 'main' }),
+          });
+          if (r.status === 401 || r.status === 403 || r.status === 404) {
+            console.warn('GitHub no accepta el permís dels avisos', r.status);
+            if (!estat.avisTokenMostrat) (estat.avisTokenMostrat = true), toast('⚠️ Els avisos no surten a l’instant', 'El permís de GitHub ha caducat: revisa-ho a ⚙️ Ajustos');
+          }
+          ok(r.ok);
+        } catch (e) {
+          console.warn('Avisos', e);
+          ok(false);
+        }
+      }, ara ? 0 : 2500);
+    });
+  }
+
+  // En obrir l'app: si GitHub fa estona que no revisa els avisos, es posa en marxa (recordatoris pendents)
+  let revisatEnObrir = false;
+  function revisarServidor() {
+    if (revisatEnObrir || !estat.push || !estat.push.dispar) return;
+    revisatEnObrir = true;
+    const sv = estat.push.servidor;
+    const fa = sv && sv.revisat ? Date.now() - new Date(sv.revisat).getTime() : Infinity;
+    if (fa > 20 * 60000) dispararAvisos(true);
+    const cad = estat.push.dispar.caduca;
+    if (cad && cad <= D.sumaDies(avui(), 14))
+      setTimeout(() => toast(cad < avui() ? '🔑 El permís de GitHub ha caducat' : '🔑 El permís de GitHub caduca el ' + D.curta(cad), 'Renova\'l a ⚙️ Ajustos → Avisos a l\'instant'), 1500);
   }
 
   function obrirMoviment(id) {
@@ -958,8 +1002,10 @@
     const fa = sv && sv.revisat ? (Date.now() - new Date(sv.revisat).getTime()) / 60000 : null;
     const robot = estat.parella && estat.parella.robot;
     let servidor;
-    if (fa != null && fa < 60)
-      servidor = `<p class="estat-ok">✅ Funcionant</p><p class="suau">GitHub revisa cada 5 minuts si hi ha avisos per enviar. Última revisió: fa ${Math.max(1, Math.round(fa))} min.<br>${esc(sv.resultat || '')}</p>`;
+    const dispar = estat.push && estat.push.dispar;
+    const quanFa = (m) => (m < 60 ? `fa ${Math.max(1, Math.round(m))} min` : m < 1440 ? `fa ${Math.round(m / 60)} h` : `fa ${Math.round(m / 1440)} dies`);
+    if (fa != null && (fa < 60 || dispar))
+      servidor = `<p class="estat-ok">✅ Funcionant</p><p class="suau">Última revisió: ${quanFa(fa)}.<br>${esc(sv.resultat || '')}</p>`;
     else if (fa != null)
       servidor = `<p class="estat-mal">⚠️ GitHub no revisa els avisos des de fa ${fa < 1440 ? Math.round(fa / 60) + ' h' : Math.round(fa / 1440) + ' dies'}.</p><p class="suau">Comprova el secret <code>AVISOS_CLAU</code> a GitHub.</p><button class="boto buit" id="aRobot">🔑 Genera una clau nova</button>`;
     else if (robot)
@@ -968,11 +1014,18 @@
 
     cont.innerHTML = `<h2>⚙️ Ajustos</h2>
       <div class="bloc"><h4>🔔 Avisos en aquest mòbil</h4>
-        <p class="${actius ? 'estat-ok' : 'suau'}">${actius ? `Activats: t'avisarem quan ${NOMS[altre]} apunti una despesa o un Bizum.` : 'Desactivats.'}</p>
+        <p class="${actius ? 'estat-ok' : 'suau'}">${actius ? `Activats: t'avisarem quan ${NOMS[altre]} apunti una despesa, un Bizum, un apunt o una cosa al calendari.` : 'Desactivats.'}</p>
         ${actius ? '<button class="boto buit" id="aProva">📨 Envia\'m un avís de prova</button><button class="boto gris" id="aDesactiva">Desactiva els avisos</button>' : '<button class="boto ple" id="aActiva">🔔 Activa els avisos</button>'}
         <p class="suau" style="margin-top:10px">${NOMS[altre]} ${subsAltre ? `té els avisos activats (${subsAltre} ${subsAltre === 1 ? 'mòbil' : 'mòbils'}).` : 'encara no té els avisos activats.'}</p>
       </div>
       <div class="bloc"><h4>☁️ Enviament d'avisos</h4>${servidor}</div>
+      <div class="bloc"><h4>⚡ Avisos a l'instant</h4>
+        ${
+          dispar && dispar.token
+            ? `<p class="estat-ok">✅ Activats: els avisos surten en menys d'un minut.</p><p class="suau">Permís posat per ${NOMS[dispar.posatPer] || '?'}${dispar.caduca ? ' · caduca el ' + esc(D.curta(dispar.caduca)) : ''}.</p><button class="boto gris" id="aDispar">🔑 Canvia el permís de GitHub</button>`
+            : `<p class="suau">Sense això, els avisos depenen de GitHub, que de vegades triga hores. Només cal fer-ho una vegada.</p><button class="boto ple" id="aDispar">⚡ Activa els avisos a l'instant</button>`
+        }
+      </div>
       <div class="bloc"><h4>👤 Compte</h4><p class="suau">${NOMS[jo]} · ${esc(Cloud.correuActual())}</p><button class="boto gris" id="aSortir">Surt</button></div>
       <p class="suau" style="text-align:center">J & B · versió ${esc(VERSIO)}</p>
       <div class="peu"><button class="boto gris" data-tanca>Tanca</button></div>`;
@@ -981,13 +1034,60 @@
     on('#aDesactiva', desactivarAvisos);
     on('#aProva', () => {
       desar({}, { per: jo, titol: '🔔 Prova de J & B', cos: 'Els avisos funcionen en aquest mòbil 💗', tag: 'prova', url: './' });
-      toast('📨 Avís de prova en camí', 'Arribarà en uns minuts (GitHub revisa cada 5 min)');
+      toast('📨 Avís de prova en camí', estat.push && estat.push.dispar ? 'Arribarà en menys d’un minut' : 'Pot trigar: activa els avisos a l’instant');
     });
     on('#aSortir', () => {
       tancarFull();
       Cloud.sortir();
     });
     on('#aRobot', prepararServidor);
+    on('#aDispar', fullDispar);
+  }
+
+  // Permís de GitHub per posar en marxa els avisos a l'instant
+  function fullDispar() {
+    const fa1any = D.sumaDies(avui(), 365);
+    obrirFull(
+      `<h2>⚡ Avisos a l'instant</h2>
+      <p>Cal un permís de GitHub que només serveix per posar en marxa els avisos de J & B. Es fa una sola vegada:</p>
+      <ol class="passos">
+        <li>Prem <b>Obre GitHub</b> (entra amb el teu compte si t'ho demana).</li>
+        <li><b>Token name</b>: <code>J&amp;B avisos</code></li>
+        <li><b>Expiration</b>: tria la data més llunyana que et deixi (o <i>No expiration</i>).</li>
+        <li><b>Repository access</b>: <i>Only select repositories</i> → tria <b>jb</b>.</li>
+        <li><b>Permissions</b> → <b>Repository permissions</b> → <b>Actions</b>: <i>Read and write</i>.</li>
+        <li>Prem el botó verd <b>Generate token</b> i copia el codi (comença per <code>github_pat_</code>).</li>
+        <li>Torna aquí, enganxa'l a sota i prem <b>Desa</b>.</li>
+      </ol>
+      <a class="boto buit" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">🌐 Obre GitHub</a>
+      <div class="camp" style="margin-top:14px"><label class="k" for="dToken">Permís (token)</label><input id="dToken" class="entrada" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…" /></div>
+      <div class="camp"><label class="k" for="dCaduca">Quan caduca? (per avisar-vos abans)</label><input id="dCaduca" class="entrada" type="date" value="${fa1any}" /></div>
+      <div class="error" id="dErr"></div>
+      <div class="peu"><button class="boto ple" id="dDesa">Desa</button><button class="boto gris" data-tanca>Cancel·la</button></div>`,
+      (r) => {
+        $('#dDesa', r).onclick = async () => {
+          const token = $('#dToken', r).value.trim();
+          if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(token)) return ($('#dErr', r).textContent = 'Aquest codi no sembla un permís de GitHub (ha de començar per github_pat_).');
+          $('#dDesa', r).disabled = true;
+          $('#dErr', r).textContent = 'Provant el permís…';
+          let ok = false, estatHttp = 0;
+          try {
+            const resp = await fetch(URL_DISPAR, { method: 'POST', headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' }, body: JSON.stringify({ ref: 'main' }) });
+            ok = resp.status === 204 || resp.ok;
+            estatHttp = resp.status;
+          } catch (_) {}
+          $('#dDesa', r).disabled = false;
+          if (!ok)
+            return ($('#dErr', r).textContent =
+              estatHttp === 403 || estatHttp === 404
+                ? 'GitHub diu que aquest permís no pot posar en marxa els avisos. Revisa que tingui el repositori jb i «Actions: Read and write».'
+                : estatHttp === 401 ? 'GitHub no reconeix aquest permís. Copia\'l sencer i torna-ho a provar.' : 'No s\'ha pogut provar (sense connexió?).');
+          await Cloud.guardarDispar({ token, posatPer: estat.jo, caduca: $('#dCaduca', r).value || null, quan: new Date().toISOString() });
+          tancarFull();
+          toast('⚡ Avisos a l\'instant activats', 'Ara arribaran en menys d\'un minut');
+        };
+      }
+    );
   }
 
   async function prepararServidor() {

@@ -2,7 +2,9 @@
 // L'executa GitHub cada 5 minuts (.github/workflows/avisos.yml), sense cap ordinador encès:
 //  1. Entra a Firebase amb el compte d'avisos (secret AVISOS_CLAU = "correu contrasenya", el dona l'app a Ajustos).
 //  2. Envia cada avís de la cua (avisos/) al mòbil de la persona que toca i l'esborra.
-//  3. Cada matí (a partir de les 8) envia a tots dos el que hi ha apuntat per a avui (calendari i apunts).
+//  3. Recordatoris del calendari (i dels apunts amb data): el dia abans al vespre (a partir de les 20 h)
+//     i el mateix dia al matí (a partir de les 8 h), a tots dos.
+// L'app també posa en marxa aquest procés a l'instant quan apunteu alguna cosa (vegeu src/app.js → dispararAvisos).
 //  4. El dia 1 de cada mes envia a tots dos el resum del mes anterior.
 // Amb AVIS_PROVA=1 envia només un avís de prova a tots els mòbils.
 const path = require('path');
@@ -14,6 +16,7 @@ const {
   initializeFirestore, connectFirestoreEmulator, doc, getDoc, getDocs, collection, updateDoc, deleteDoc, deleteField, terminate,
 } = require('firebase/firestore');
 const C = require('../src/calculs');
+const D = require('../src/dates');
 
 const [ROBOT, CONTRASENYA] = String(process.env.AVISOS_CLAU || '').trim().split(/\s+/);
 const PROVA = process.env.AVIS_PROVA === '1';
@@ -93,24 +96,33 @@ async function main() {
         const agenda = (await getDocs(collection(db, 'agenda'))).docs.map((d) => d.data());
         for (const p of C.PERSONES) insignies[p] = C.pendents(movs, agenda, p);
       }
+      const massaVell = Date.now() - 12 * 3600 * 1000;
       for (const d of cua.docs) {
         const a = d.data();
-        if (C.PERSONES.includes(a.per)) enviats += await enviar([a.per], { titol: a.titol, cos: a.cos, tag: a.tag, url: a.url, insignia: insignies[a.per] });
+        const quan = a.creat && a.creat.toMillis ? a.creat.toMillis() : Date.now();
+        // Un avís de fa més de 12 hores ja no té sentit: s'esborra sense enviar-lo
+        if (C.PERSONES.includes(a.per) && quan > massaVell) enviats += await enviar([a.per], { titol: a.titol, cos: a.cos, tag: a.tag, url: a.url, insignia: insignies[a.per] });
         await deleteDoc(d.ref);
       }
       informe.push(`${cua.size} avís(os) a la cua, ${enviats} entregat(s)`);
 
       const t = araEspanya();
-      // Què hi ha avui (calendari i apunts pendents), un cop al dia a partir de les 8 h
-      if (t.hora >= 8 && dades.avisDia !== t.avui) {
+      // Recordatoris: el mateix dia al matí (des de les 8 h) i el dia abans al vespre (des de les 20 h)
+      const recordatoris = [
+        { quan: t.hora >= 8 && dades.avisDia !== t.avui, dia: t.avui, camp: 'avisDia', titol: (n) => `☀️ Avui teniu ${n === 1 ? 'una cosa' : n + ' coses'}`, tag: 'avui' },
+        { quan: t.hora >= 20 && dades.avisDema !== t.avui, dia: D.sumaDies(t.avui, 1), camp: 'avisDema', titol: (n) => `🔔 Demà teniu ${n === 1 ? 'una cosa' : n + ' coses'}`, tag: 'dema' },
+      ].filter((r) => r.quan);
+      if (recordatoris.length) {
         const agenda = (await getDocs(collection(db, 'agenda'))).docs.map((d) => d.data());
-        const avui = agenda.filter((a) => a.data === t.avui && !(a.tipus === 'apunt' && a.fet));
-        if (avui.length) {
-          const text = avui.map((a) => (a.tipus === 'event' ? '📅 ' : '📝 ') + a.text).join(' · ');
-          const n = await enviar(C.PERSONES, { titol: `☀️ Avui teniu ${avui.length === 1 ? 'una cosa' : avui.length + ' coses'}`, cos: text.slice(0, 250), tag: 'avui', url: `./?tab=calendari&dia=${t.avui}` });
-          informe.push(`Avís d'avui (${avui.length}) enviat a ${n} mòbil(s)`);
+        for (const r of recordatoris) {
+          const coses = agenda.filter((a) => a.data === r.dia && !(a.tipus === 'apunt' && a.fet));
+          if (coses.length) {
+            const text = coses.map((a) => (a.tipus === 'event' ? '📅 ' : '📝 ') + a.text + (a.dataFi ? ` (fins ${D.curta(a.dataFi)})` : '')).join(' · ');
+            const n = await enviar(C.PERSONES, { titol: r.titol(coses.length), cos: text.slice(0, 250), tag: r.tag, url: `./?tab=calendari&dia=${r.dia}` });
+            informe.push(`Recordatori ${r.tag === 'avui' ? "d'avui" : 'de demà'} (${coses.length}) enviat a ${n} mòbil(s)`);
+          }
+          await updateDoc(refPush, { [r.camp]: t.avui });
         }
-        await updateDoc(refPush, { avisDia: t.avui });
       }
       // Resum del mes anterior, el dia 1 a partir de les 10 h
       const mesPassat = C.mesAnterior(t.avui.slice(0, 7));

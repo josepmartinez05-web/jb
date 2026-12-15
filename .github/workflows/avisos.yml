@@ -1,10 +1,11 @@
 name: Avisos
 
 # Envia als mòbils els avisos de J & B (despeses noves, Bizums, resum del mes),
-# sense que calgui cap ordinador encès. Es revisa cada 5 minuts.
+# sense que calgui cap ordinador encès. L'app el posa en marxa a l'instant quan apunteu alguna cosa;
+# a més, GitHub el revisa cada 10 minuts (quan pot: de vegades s'endarrereix) per als recordatoris del calendari.
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '3,13,23,33,43,53 * * * *'
   workflow_dispatch:
     inputs:
       prova:
