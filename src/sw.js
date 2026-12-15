@@ -5,7 +5,7 @@
    També mostra els avisos (notificacions) que envia GitHub. */
 const VERSIO = '__VERSION__';
 const CACHE = 'jb-' + VERSIO;
-const FITXERS = ['./', 'index.html', 'styles.css', 'app.js', 'cloud.js', 'calculs.js', 'firebase-config.js', 'vendor/firebase.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+const FITXERS = ['./', 'index.html', 'styles.css', 'app.js', 'cloud.js', 'calculs.js', 'dates.js', 'firebase-config.js', 'vendor/firebase.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FITXERS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));

@@ -58,6 +58,16 @@ service cloud.firestore {
       allow delete: if esMembre();
     }
 
+    // Apuntes ("per no oblidar") y calendario
+    match /agenda/{id} {
+      allow read: if esMembre() || esRobot();
+      allow create, update: if esMembre()
+        && request.resource.data.tipus in ['apunt', 'event']
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 300;
+      allow delete: if esMembre();
+    }
+
     // Cola de avisos: la app los deja aquí y GitHub los envía al móvil de la otra persona
     match /avisos/{id} {
       allow create: if esMembre() && request.resource.data.per in ['bali', 'julia'];

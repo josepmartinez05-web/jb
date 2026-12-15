@@ -1,8 +1,9 @@
 // J & B — despeses compartides de Bali i Julia.
-// Tot passa en una sola pantalla: saldo, Bizums per confirmar, moviments del mes i resum per categories.
+// Tres pestanyes: 💸 Despeses (saldo, Bizums, moviments i resum del mes), 📝 Apunts (per no oblidar) i 📅 Calendari.
 (function () {
   'use strict';
   const C = window.Calculs;
+  const D = window.Dates;
   const { NOMS, CATEGORIES, euros, altra } = C;
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -24,7 +25,18 @@
     push: {},
     mes: C.clauMes(avui()),
     senseConnexio: !navigator.onLine,
+    agenda: [],
+    agendaCarregada: false,
+    pestanya: 'despeses',
+    mesCal: C.clauMes(avui()),
+    diaSel: avui(),
+    esborrany: { text: '', data: null, manual: false }, // apunt que s'està escrivint
   };
+  const PESTANYES = [
+    { id: 'despeses', icona: '💸', nom: 'Despeses' },
+    { id: 'apunts', icona: '📝', nom: 'Apunts' },
+    { id: 'calendari', icona: '📅', nom: 'Calendari' },
+  ];
   let desubs = [];
 
   const app = $('#app');
@@ -76,13 +88,23 @@
       estat.jo = null;
       estat.moviments = [];
       estat.carregat = false;
+      estat.agenda = [];
+      estat.agendaCarregada = false;
       if (u) escoltarParella();
       pintar();
     });
     window.addEventListener('online', () => ((estat.senseConnexio = false), pintar()));
     window.addEventListener('offline', () => ((estat.senseConnexio = true), pintar()));
-    const mes = new URLSearchParams(location.search).get('mes');
+    const q = new URLSearchParams(location.search);
+    const mes = q.get('mes');
     if (/^\d{4}-\d{2}$/.test(mes || '')) estat.mes = mes;
+    let tab = q.get('tab');
+    try {
+      tab = tab || localStorage.getItem('jb-pestanya');
+    } catch (_) {}
+    if (PESTANYES.some((p) => p.id === tab)) estat.pestanya = tab;
+    const dia = q.get('dia');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dia || '')) (estat.diaSel = dia), (estat.mesCal = dia.slice(0, 7));
     registrarSW();
   }
 
@@ -135,6 +157,22 @@
           console.warn(e);
           toast('No es poden llegir les dades', Cloud.missatgeError(e));
         }
+      )
+    );
+    desubs.push(
+      Cloud.escoltarAgenda(
+        (llista, nous, deCache) => {
+          if (estat.agendaCarregada && !deCache) {
+            for (const a of nous) {
+              if (a.creatPer && a.creatPer !== estat.jo)
+                toast(a.tipus === 'event' ? `📅 ${NOMS[a.creatPer]} ha afegit al calendari` : `📝 ${NOMS[a.creatPer]} ha apuntat`, a.text + (a.data ? ' · ' + D.curta(a.data) : ''));
+            }
+          }
+          estat.agenda = llista;
+          estat.agendaCarregada = true;
+          pintar();
+        },
+        (e) => console.warn('Agenda', e)
       )
     );
     desubs.push(Cloud.escoltarPush((d) => ((estat.push = d || {}), full.dataset.ajustos && pintarAjustos())));
@@ -275,7 +313,48 @@
       </div></div>`;
   }
 
+  // Pantalla principal: capçalera, la pestanya triada i la barra de pestanyes a baix
   function pintarPrincipal() {
+    const jo = estat.jo;
+    const tab = estat.pestanya;
+    // Si s'està escrivint un apunt, no perdre el text ni el cursor en tornar a pintar
+    const actiu = document.activeElement && document.activeElement.id;
+    const cursor = actiu === 'aText' ? document.activeElement.selectionStart : null;
+    const scroll = window.scrollY;
+    const pendentsApunts = estat.agenda.filter((a) => a.tipus === 'apunt' && !a.fet).length;
+    const perConfirmar = estat.moviments.filter((m) => m.tipus === 'pagament' && m.estat === 'pendent' && m.a === jo).length;
+    const insignia = { despeses: perConfirmar, apunts: pendentsApunts, calendari: 0 };
+    app.innerHTML = `<div class="pagina">
+      ${estat.senseConnexio ? '<div class="fora-linia">📴 Sense connexió: el que apuntis s’enviarà quan en tornis a tenir</div>' : ''}
+      <div class="cap">
+        <div class="logo">J <span>&amp;</span> B</div>
+        <div class="cap-dreta"><div class="pastilla">Hola, <b>${NOMS[jo]}</b></div><button class="boto-icona" id="bAjustos" aria-label="Ajustos">⚙️</button></div>
+      </div>
+      ${tab === 'apunts' ? htmlApunts() : tab === 'calendari' ? htmlCalendari() : htmlDespeses()}
+    </div>
+    <nav class="pestanyes">${PESTANYES.map(
+      (p) => `<button data-tab="${p.id}" class="${p.id === tab ? 'on' : ''}"><span class="ic">${p.icona}</span><span>${p.nom}</span>${insignia[p.id] ? `<span class="insignia">${insignia[p.id]}</span>` : ''}</button>`
+    ).join('')}</nav>`;
+    window.scrollTo(0, scroll);
+    $('#bAjustos').onclick = () => fullAjustos();
+    app.querySelectorAll('[data-tab]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          if (estat.pestanya === b.dataset.tab) return window.scrollTo({ top: 0, behavior: 'smooth' });
+          estat.pestanya = b.dataset.tab;
+          try {
+            localStorage.setItem('jb-pestanya', estat.pestanya);
+          } catch (_) {}
+          pintar();
+          window.scrollTo(0, 0);
+        })
+    );
+    if (tab === 'apunts') lligarApunts(actiu === 'aText', cursor);
+    else if (tab === 'calendari') lligarCalendari();
+    else lligarDespeses();
+  }
+
+  function htmlDespeses() {
     const jo = estat.jo;
     const altre = altra(jo);
     const movs = estat.moviments.slice().sort(ordenar);
@@ -287,15 +366,7 @@
     const mesActual = C.clauMes(avui());
 
     const textSaldo = !estat.carregat ? 'Carregant…' : s.zero ? 'Esteu en paus 💗' : s.elMeuDeute ? `Deus a ${NOMS[altre]}` : `${NOMS[altre]} et deu`;
-    const scroll = window.scrollY;
-    app.innerHTML = `<div class="pagina">
-      ${estat.senseConnexio ? '<div class="fora-linia">📴 Sense connexió: el que apuntis s’enviarà quan en tornis a tenir</div>' : ''}
-      <div class="cap">
-        <div class="logo">J <span>&amp;</span> B</div>
-        <div class="cap-dreta"><div class="pastilla">Hola, <b>${NOMS[jo]}</b></div><button class="boto-icona" id="bAjustos" aria-label="Ajustos">⚙️</button></div>
-      </div>
-
-      <div class="saldo ${s.zero && estat.carregat ? 'zero' : ''}">
+    return `<div class="saldo ${s.zero && estat.carregat ? 'zero' : ''}">
         <div class="etiqueta">Saldo actual</div>
         <div class="qui">${esc(textSaldo)}</div>
         <div class="xifra">${euros(s.import)}</div>
@@ -321,18 +392,272 @@
       ${delMes.length ? delMes.map(htmlItem).join('') : `<div class="buit-llista">${estat.carregat ? 'No hi ha moviments aquest mes.' : 'Carregant…'}</div>`}
 
       <div class="seccio"><h3>Resum de ${esc(C.nomMes(estat.mes).split(' ')[0])}</h3></div>
-      ${htmlResum(r)}
-    </div>`;
-    window.scrollTo(0, scroll);
+      ${htmlResum(r)}`;
+  }
 
+  function lligarDespeses() {
     $('#bAfegir').onclick = () => fullDespesa();
-    $('#bPagat').onclick = () => fullPagament(s);
-    $('#bAjustos').onclick = () => fullAjustos();
+    $('#bPagat').onclick = () => fullPagament(C.estatSaldo(estat.moviments, estat.jo));
     $('#mAnt').onclick = () => ((estat.mes = C.mesAnterior(estat.mes)), pintar());
     $('#mSeg').onclick = () => ((estat.mes = C.mesSeguent(estat.mes)), pintar());
     app.querySelectorAll('[data-mov]').forEach((b) => (b.onclick = () => obrirMoviment(b.dataset.mov)));
     app.querySelectorAll('[data-confirma]').forEach((b) => (b.onclick = () => respondrePagament(b.dataset.confirma, true)));
     app.querySelectorAll('[data-rebutja]').forEach((b) => (b.onclick = () => respondrePagament(b.dataset.rebutja, false)));
+  }
+
+  // ---------- 📝 Apunts (per no oblidar) ----------
+  // Ordre: pendents primer (els que tenen data, per data; després els més nous), i els fets al final
+  function ordenarApunts(a, b) {
+    if (!!a.fet !== !!b.fet) return a.fet ? 1 : -1;
+    if (a.fet) return temps(b.fetQuan) - temps(a.fetQuan);
+    if (!!a.data !== !!b.data) return a.data ? -1 : 1;
+    return (a.data || '').localeCompare(b.data || '') || temps(b.creat) - temps(a.creat);
+  }
+
+  function htmlXipData(a) {
+    if (!a.data) return '';
+    const passat = !a.fet && a.data < avui();
+    const prop = !a.fet && !passat && a.data <= D.sumaDies(avui(), 1);
+    return `<span class="xip-data ${passat ? 'passat' : prop ? 'aviat' : ''}">📅 ${esc(D.curta(a.data))}${a.dataFi ? ' → ' + esc(D.curta(a.dataFi)) : ''} · ${esc(D.relativa(a.data, avui()))}</span>`;
+  }
+
+  function htmlApunt(a) {
+    return `<div class="apunt ${a.fet ? 'fet' : ''} ${a._pendent ? 'enviant' : ''}">
+      <button class="apunt-text" data-edita="${esc(a.id)}">
+        <div class="t">${esc(a.text)}</div>
+        <div class="s">${NOMS[a.creatPer] || ''}${a.fet && a.fetPer ? ` · fet per ${NOMS[a.fetPer]}` : ''} ${htmlXipData(a)}</div>
+      </button>
+      <button class="boto-fet" data-fet="${esc(a.id)}" aria-pressed="${a.fet ? 'true' : 'false'}">${a.fet ? '✓ Fet' : 'Fet'}</button>
+    </div>`;
+  }
+
+  function htmlApunts() {
+    const e = estat.esborrany;
+    const llista = estat.agenda.filter((a) => a.tipus === 'apunt').sort(ordenarApunts);
+    const pendents = llista.filter((a) => !a.fet);
+    const fets = llista.filter((a) => a.fet);
+    return `<h2 class="titol-pestanya">Per no oblidar</h2>
+      <div class="nou-apunt">
+        <input id="aText" class="entrada" maxlength="200" placeholder="Comprar paper divendres…" value="${esc(e.text)}" enterkeyhint="done" autocomplete="off" />
+        <div class="nou-apunt-fila">
+          <label class="xip-tria ${e.data ? 'on' : ''}" id="aDataXip">
+            <span id="aDataText">${e.data ? `📅 ${esc(D.curta(e.data))}${e.manual ? '' : ' · detectat'}` : '📅 Sense data'}</span>
+            <input type="date" id="aData" value="${esc(e.data || '')}" aria-label="Data de l'apunt" />
+          </label>
+          ${e.data ? '<button class="treu-data" id="aTreuData" aria-label="Treu la data">✕</button>' : ''}
+          <button class="boto ple petit" id="aAfegeix">Afegeix</button>
+        </div>
+      </div>
+      ${!estat.agendaCarregada ? '<div class="buit-llista">Carregant…</div>' : ''}
+      ${estat.agendaCarregada && !llista.length ? '<div class="buit-llista">No teniu res apuntat.<br>Escriu a dalt el que no us heu d\'oblidar.</div>' : ''}
+      ${pendents.map(htmlApunt).join('')}
+      ${fets.length ? `<div class="seccio"><h3>Fets (${fets.length})</h3><button class="enllac-petit" id="aEsborraFets">Esborra els fets</button></div>${fets.map(htmlApunt).join('')}` : ''}`;
+  }
+
+  function lligarApunts(teniaFocus, cursor) {
+    const inp = $('#aText');
+    const e = estat.esborrany;
+    const pintaXip = () => {
+      $('#aDataXip').classList.toggle('on', !!e.data);
+      $('#aDataText').textContent = e.data ? `📅 ${D.curta(e.data)}${e.manual ? '' : ' · detectat'}` : '📅 Sense data';
+      const t = $('#aTreuData');
+      if (e.data && !t) $('#aDataXip').insertAdjacentHTML('afterend', '<button class="treu-data" id="aTreuData" aria-label="Treu la data">✕</button>');
+      if (!e.data && t) t.remove();
+      if ($('#aTreuData')) $('#aTreuData').onclick = treu;
+    };
+    const treu = () => {
+      e.data = null;
+      e.manual = true; // no tornar-la a detectar
+      $('#aData').value = '';
+      pintaXip();
+    };
+    if (teniaFocus) {
+      inp.focus();
+      if (cursor != null) inp.setSelectionRange(cursor, cursor);
+    }
+    inp.addEventListener('input', () => {
+      e.text = inp.value;
+      if (!e.manual) {
+        const d = D.detectarData(inp.value, avui());
+        e.data = d ? d.data : null;
+        pintaXip();
+      }
+      if (!inp.value) (e.manual = false), (e.data = null), pintaXip();
+    });
+    inp.addEventListener('keydown', (ev) => ev.key === 'Enter' && afegirApunt());
+    $('#aData').addEventListener('change', (ev) => {
+      e.data = ev.target.value || null;
+      e.manual = true;
+      pintaXip();
+    });
+    if ($('#aTreuData')) $('#aTreuData').onclick = treu;
+    $('#aAfegeix').onclick = afegirApunt;
+    app.querySelectorAll('[data-fet]').forEach((b) => (b.onclick = () => canviarFet(b.dataset.fet)));
+    app.querySelectorAll('[data-edita]').forEach((b) => (b.onclick = () => fullAgenda(estat.agenda.find((x) => x.id === b.dataset.edita))));
+    if ($('#aEsborraFets'))
+      $('#aEsborraFets').onclick = () => {
+        const ids = estat.agenda.filter((a) => a.tipus === 'apunt' && a.fet).map((a) => a.id);
+        if (!ids.length || !confirm(`Esborrar ${ids.length} ${ids.length === 1 ? 'apunt fet' : 'apunts fets'}?`)) return;
+        desar({ col: 'agenda', tipus: 'esborrar', ids });
+      };
+  }
+
+  function afegirApunt() {
+    const e = estat.esborrany;
+    const text = (e.text || '').trim();
+    if (!text) return $('#aText') && $('#aText').focus();
+    const jo = estat.jo;
+    const dades = { tipus: 'apunt', text: text.slice(0, 200), data: e.data || null, fet: false, creatPer: jo };
+    desar(
+      { col: 'agenda', tipus: 'nou', dades },
+      { per: altra(jo), titol: `📝 ${NOMS[jo]} ha apuntat`, cos: text + (dades.data ? ` · 📅 ${D.curta(dades.data)}` : ''), tag: 'apunt', url: './?tab=apunts' }
+    );
+    estat.esborrany = { text: '', data: null, manual: false };
+    toast('📝 Apuntat', `${NOMS[altra(jo)]} rebrà un avís`);
+    pintar();
+    $('#aText') && $('#aText').focus();
+  }
+
+  function canviarFet(id) {
+    const a = estat.agenda.find((x) => x.id === id);
+    if (!a) return;
+    const fet = !a.fet;
+    a.fet = fet; // es veu al moment, sense esperar Firebase
+    a.fetPer = fet ? estat.jo : null;
+    a.fetQuan = fet ? { seconds: Date.now() / 1000 } : null;
+    desar({ col: 'agenda', tipus: 'canvi', id, dades: { fet, fetPer: fet ? estat.jo : null, fetQuan: fet ? FB.serverTimestamp() : null } });
+    pintar();
+  }
+
+  // Editar un apunt o un esdeveniment del calendari (o crear-ne un de nou al calendari)
+  function fullAgenda(a, diaNou) {
+    if (!a && !diaNou) return;
+    const jo = estat.jo;
+    const nou = !a;
+    const event = nou || a.tipus === 'event';
+    const v = a || { tipus: 'event', text: '', data: diaNou, dataFi: null };
+    obrirFull(
+      `<h2>${nou ? '📅 Nou al calendari' : event ? '📅 Edita' : '📝 Edita l\'apunt'}</h2>
+      <div class="camp"><label class="k" for="gText">${event ? 'Què hi ha?' : 'Apunt'}</label><input id="gText" class="entrada" maxlength="200" placeholder="Viatge a Itàlia…" value="${esc(v.text)}" /></div>
+      <div class="camp"><label class="k" for="gData">${event ? 'Dia' : 'Data (opcional)'}</label><input id="gData" class="entrada" type="date" value="${esc(v.data || '')}" /></div>
+      ${event ? `<div class="camp"><label class="k" for="gFi">Fins a (opcional, si dura diversos dies)</label><input id="gFi" class="entrada" type="date" value="${esc(v.dataFi || '')}" /></div>` : ''}
+      ${!nou && !event ? `<p class="suau">${a.fet ? `✓ Fet${a.fetPer ? ' per ' + NOMS[a.fetPer] : ''}` : 'Pendent'} · apuntat per ${NOMS[a.creatPer] || '?'}</p>` : ''}
+      <div class="error" id="gError"></div>
+      <div class="peu"><button class="boto ple" id="gDesa">${nou ? 'Afegeix al calendari' : 'Desa els canvis'}</button>
+      ${nou ? '' : `<button class="boto perill" id="gEsborra">🗑️ Esborra</button>`}
+      <button class="boto gris" data-tanca>Cancel·la</button></div>`,
+      (r) => {
+        if (nou) setTimeout(() => $('#gText', r).focus(), 250);
+        $('#gDesa', r).onclick = () => {
+          const text = $('#gText', r).value.trim();
+          const data = $('#gData', r).value || null;
+          let dataFi = event ? $('#gFi', r).value || null : null;
+          if (!text) return ($('#gError', r).textContent = 'Escriu què és.');
+          if (event && !data) return ($('#gError', r).textContent = 'Tria el dia.');
+          if (dataFi && dataFi < data) return ($('#gError', r).textContent = 'La data final ha de ser després del primer dia.');
+          if (dataFi === data) dataFi = null;
+          if (nou) {
+            desar(
+              { col: 'agenda', tipus: 'nou', dades: { tipus: 'event', text, data, dataFi, creatPer: jo } },
+              {
+                per: altra(jo),
+                titol: `📅 ${NOMS[jo]} ha afegit al calendari`,
+                cos: `${text} · ${D.curta(data)}${dataFi ? ' → ' + D.curta(dataFi) : ''}`,
+                tag: 'calendari',
+                url: `./?tab=calendari&dia=${data}`,
+              }
+            );
+            toast('📅 Afegit al calendari', `${NOMS[altra(jo)]} rebrà un avís`);
+          } else {
+            desar({ col: 'agenda', tipus: 'canvi', id: a.id, dades: event ? { text, data, dataFi } : { text, data } });
+          }
+          if (data) (estat.diaSel = data), (estat.mesCal = data.slice(0, 7));
+          tancarFull();
+          pintar();
+        };
+        if (!nou)
+          $('#gEsborra', r).onclick = () => {
+            if (!confirm(`Esborrar «${a.text}»?`)) return;
+            desar({ col: 'agenda', tipus: 'esborrar', id: a.id });
+            tancarFull();
+          };
+      }
+    );
+  }
+
+  // ---------- 📅 Calendari ----------
+  const delDia = (dia) =>
+    estat.agenda
+      .filter((a) => D.cauEn(a, dia))
+      .sort((a, b) => (a.tipus === b.tipus ? 0 : a.tipus === 'event' ? -1 : 1) || (a.fet ? 1 : 0) - (b.fet ? 1 : 0));
+
+  function htmlElementAgenda(a, dia) {
+    const event = a.tipus === 'event';
+    const rang = a.dataFi ? `${D.curta(a.data)} → ${D.curta(a.dataFi)}` : '';
+    return `<button class="item agenda-item ${a.fet ? 'pagat' : ''}" data-edita="${esc(a.id)}">
+      <div class="icona">${event ? '📅' : a.fet ? '✅' : '📝'}</div>
+      <div class="mig"><div class="t ${a.fet ? 'ratllat' : ''}">${esc(a.text)}</div>
+      <div class="s">${event ? 'Calendari' : 'Apunt'} · ${NOMS[a.creatPer] || ''}${rang ? ' · ' + esc(rang) : dia ? '' : ' · ' + esc(D.curta(a.data))}</div></div>
+      ${!event ? `<span class="mini-fet" data-fet="${esc(a.id)}">${a.fet ? '✓ Fet' : 'Fet'}</span>` : ''}
+    </button>`;
+  }
+
+  function htmlCalendari() {
+    const hui = avui();
+    const g = D.graella(estat.mesCal);
+    const dies = ['Dl', 'Dt', 'Dc', 'Dj', 'Dv', 'Ds', 'Dg'];
+    const sel = estat.diaSel;
+    const d = delDia(sel);
+    const propers = estat.agenda
+      .filter((a) => a.data && (a.dataFi || a.data) >= hui && !a.fet && !(a.data <= sel && sel <= (a.dataFi || a.data)))
+      .sort((a, b) => a.data.localeCompare(b.data))
+      .slice(0, 6);
+    return `<div class="seccio" style="margin-top:4px"><h2 class="titol-pestanya" style="margin:0">Calendari</h2>
+        <div class="mes"><button id="cAnt" aria-label="Mes anterior">‹</button><span>${esc(D.NOMS_MESOS[+estat.mesCal.slice(5) - 1] + ' ' + estat.mesCal.slice(0, 4))}</span><button id="cSeg" aria-label="Mes següent">›</button></div></div>
+      <div class="calendari">
+        ${dies.map((x) => `<div class="cap-dia">${x}</div>`).join('')}
+        ${g
+          .map((c) => {
+            const items = estat.agenda.filter((a) => D.cauEn(a, c.data));
+            const events = items.filter((a) => a.tipus === 'event');
+            const apunts = items.filter((a) => a.tipus === 'apunt');
+            const tot = items.length && items.every((a) => a.tipus === 'apunt' && a.fet);
+            const inici = events.some((e) => e.dataFi && e.data === c.data);
+            const fi = events.some((e) => e.dataFi && e.dataFi === c.data);
+            const mig = events.some((e) => e.dataFi && e.data < c.data && c.data < e.dataFi);
+            const cls = ['dia', c.delMes ? '' : 'fora', items.length ? (tot ? 'te-fet' : 'te') : '', c.data === hui ? 'avui' : '', c.data === sel ? 'sel' : '', inici ? 'r-inici' : '', fi ? 'r-fi' : '', mig ? 'r-mig' : ''].filter(Boolean).join(' ');
+            const punts = [...events.slice(0, 2).map(() => '<i class="p-ev"></i>'), ...apunts.slice(0, 2).map((a) => `<i class="${a.fet ? 'p-fet' : 'p-ap'}"></i>`)].join('');
+            return `<button class="${cls}" data-dia="${c.data}"><span>${c.dia}</span><span class="punts">${punts}</span></button>`;
+          })
+          .join('')}
+      </div>
+      <div class="llegenda"><span><i class="p-ev"></i> Calendari</span><span><i class="p-ap"></i> Apunt</span><span><i class="p-fet"></i> Fet</span></div>
+      <div class="seccio"><h3>${esc(D.llarga(sel))}${sel === hui ? ' · avui' : ''}</h3></div>
+      ${d.length ? d.map((a) => htmlElementAgenda(a, sel)).join('') : '<div class="buit-llista">Res apuntat aquest dia.</div>'}
+      <button class="boto ple" id="cAfegeix" style="margin-top:6px">+ Afegeix al ${esc(D.curta(sel))}</button>
+      ${propers.length ? `<div class="seccio"><h3>Properament</h3></div>${propers.map((a) => htmlElementAgenda(a)).join('')}` : ''}`;
+  }
+
+  function lligarCalendari() {
+    $('#cAnt').onclick = () => ((estat.mesCal = C.mesAnterior(estat.mesCal)), pintar());
+    $('#cSeg').onclick = () => ((estat.mesCal = C.mesSeguent(estat.mesCal)), pintar());
+    app.querySelectorAll('[data-dia]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          estat.diaSel = b.dataset.dia;
+          if (b.dataset.dia.slice(0, 7) !== estat.mesCal) estat.mesCal = b.dataset.dia.slice(0, 7);
+          pintar();
+        })
+    );
+    $('#cAfegeix').onclick = () => fullAgenda(null, estat.diaSel);
+    app.querySelectorAll('[data-edita]').forEach(
+      (b) =>
+        (b.onclick = (ev) => {
+          const f = ev.target.closest('[data-fet]');
+          if (f) return canviarFet(f.dataset.fet);
+          fullAgenda(estat.agenda.find((x) => x.id === b.dataset.edita));
+        })
+    );
   }
 
   // ---------- Despeses ----------

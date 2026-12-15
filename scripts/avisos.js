@@ -2,7 +2,8 @@
 // L'executa GitHub cada 5 minuts (.github/workflows/avisos.yml), sense cap ordinador encès:
 //  1. Entra a Firebase amb el compte d'avisos (secret AVISOS_CLAU = "correu contrasenya", el dona l'app a Ajustos).
 //  2. Envia cada avís de la cua (avisos/) al mòbil de la persona que toca i l'esborra.
-//  3. El dia 1 de cada mes envia a tots dos el resum del mes anterior.
+//  3. Cada matí (a partir de les 8) envia a tots dos el que hi ha apuntat per a avui (calendari i apunts).
+//  4. El dia 1 de cada mes envia a tots dos el resum del mes anterior.
 // Amb AVIS_PROVA=1 envia només un avís de prova a tots els mòbils.
 const path = require('path');
 const fs = require('fs');
@@ -92,8 +93,19 @@ async function main() {
       }
       informe.push(`${cua.size} avís(os) a la cua, ${enviats} entregat(s)`);
 
-      // Resum del mes anterior, el dia 1 a partir de les 10 h
       const t = araEspanya();
+      // Què hi ha avui (calendari i apunts pendents), un cop al dia a partir de les 8 h
+      if (t.hora >= 8 && dades.avisDia !== t.avui) {
+        const agenda = (await getDocs(collection(db, 'agenda'))).docs.map((d) => d.data());
+        const avui = agenda.filter((a) => a.data === t.avui && !(a.tipus === 'apunt' && a.fet));
+        if (avui.length) {
+          const text = avui.map((a) => (a.tipus === 'event' ? '📅 ' : '📝 ') + a.text).join(' · ');
+          const n = await enviar(C.PERSONES, { titol: `☀️ Avui teniu ${avui.length === 1 ? 'una cosa' : avui.length + ' coses'}`, cos: text.slice(0, 250), tag: 'avui', url: `./?tab=calendari&dia=${t.avui}` });
+          informe.push(`Avís d'avui (${avui.length}) enviat a ${n} mòbil(s)`);
+        }
+        await updateDoc(refPush, { avisDia: t.avui });
+      }
+      // Resum del mes anterior, el dia 1 a partir de les 10 h
       const mesPassat = C.mesAnterior(t.avui.slice(0, 7));
       if (t.dia === 1 && t.hora >= 10 && dades.resumEnviat !== mesPassat) {
         const movs = (await getDocs(collection(db, 'moviments'))).docs.map((d) => d.data());

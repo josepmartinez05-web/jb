@@ -23,7 +23,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 input, select { font: inherit; color: var(--text); }
 [hidden] { display: none !important; }
 
-.pagina { max-width: 520px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 40px); }
+.pagina { max-width: 520px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 100px); }
 .carregant { min-height: 100vh; display: flex; align-items: center; justify-content: center; }
 
 /* Capçalera */
@@ -155,3 +155,60 @@ code { background: #222; padding: 1px 6px; border-radius: 5px; color: var(--rosa
 .toast b { display: block; }
 .fora-linia { text-align: center; font-size: 12px; color: var(--groc); margin-bottom: 10px; }
 a.boto { text-decoration: none; }
+
+/* Barra de pestanyes */
+.pestanyes { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; justify-content: center; gap: 4px; padding: 8px 10px calc(env(safe-area-inset-bottom) + 8px); background: rgba(10, 10, 14, 0.92); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-top: 1px solid var(--linia); }
+.pestanyes button { position: relative; flex: 1; max-width: 170px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 4px; border-radius: 14px; font-size: 12px; font-weight: 600; color: var(--suau); }
+.pestanyes button .ic { font-size: 21px; filter: grayscale(1) opacity(0.6); }
+.pestanyes button.on { color: var(--rosa); background: var(--rosa-fosc); }
+.pestanyes button.on .ic { filter: none; }
+.insignia { position: absolute; top: 2px; left: calc(50% + 8px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--rosa); color: #000; font-size: 11px; font-weight: 800; line-height: 18px; box-shadow: 0 0 8px rgba(255, 43, 214, 0.7); }
+.titol-pestanya { font-size: 24px; font-weight: 800; margin: 4px 2px 14px; }
+
+/* Apunts */
+.nou-apunt { background: var(--targeta); border: 1px solid var(--rosa); border-radius: 18px; padding: 12px; margin-bottom: 16px; box-shadow: 0 0 16px rgba(255, 43, 214, 0.2); }
+.nou-apunt .entrada { background: #0b0b10; }
+.nou-apunt-fila { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.xip-tria { position: relative; display: inline-flex; align-items: center; padding: 9px 12px; border-radius: 20px; border: 1px solid var(--linia); background: #0b0b10; font-size: 13px; color: var(--suau); white-space: nowrap; overflow: hidden; }
+.xip-tria.on { border-color: var(--rosa); color: var(--rosa); background: var(--rosa-fosc); }
+.xip-tria input[type='date'] { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+.treu-data { width: 30px; height: 30px; border-radius: 50%; background: #222; color: #ccc; font-size: 13px; flex: none; }
+.boto.petit { width: auto; flex: none; margin-left: auto; padding: 10px 18px; font-size: 14px; }
+.apunt { display: flex; align-items: center; gap: 10px; background: var(--targeta); border: 1px solid var(--linia); border-radius: 16px; padding: 10px 10px 10px 14px; margin-bottom: 9px; transition: background 0.2s, border-color 0.2s; }
+.apunt-text { flex: 1; min-width: 0; text-align: left; }
+.apunt .t { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
+.apunt .s { font-size: 12px; color: var(--suau); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.xip-data { display: inline-block; padding: 2px 8px; border-radius: 10px; background: var(--rosa-fosc); color: var(--rosa); font-size: 11px; font-weight: 600; }
+.xip-data.aviat { background: rgba(255, 210, 63, 0.12); color: var(--groc); }
+.xip-data.passat { background: rgba(255, 92, 122, 0.12); color: var(--vermell); }
+.boto-fet { flex: none; min-width: 64px; padding: 9px 12px; border-radius: 12px; border: 1.5px solid var(--rosa); color: var(--rosa); font-weight: 700; font-size: 14px; }
+.boto-fet:active { transform: scale(0.95); }
+.apunt.fet { background: rgba(57, 255, 160, 0.07); border-color: rgba(57, 255, 160, 0.4); }
+.apunt.fet .t { text-decoration: line-through; color: #9fdcbf; }
+.apunt.fet .xip-data { background: rgba(57, 255, 160, 0.1); color: var(--verd); }
+.apunt.fet .boto-fet { background: var(--verd); border-color: var(--verd); color: #000; box-shadow: 0 0 12px rgba(57, 255, 160, 0.45); }
+.apunt.enviant { opacity: 0.65; }
+.enllac-petit { color: var(--suau); font-size: 13px; text-decoration: underline; }
+.ratllat { text-decoration: line-through; }
+
+/* Calendari */
+.calendari { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; background: var(--targeta); border: 1px solid var(--linia); border-radius: 18px; padding: 10px 8px; }
+.cap-dia { text-align: center; font-size: 11px; color: var(--suau); font-weight: 600; padding-bottom: 4px; }
+.dia { aspect-ratio: 1 / 1.05; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 15px; font-weight: 600; border: 1.5px solid transparent; position: relative; }
+.dia.fora { color: #3a3a46; }
+.dia.te { background: var(--rosa-fosc); border-color: var(--rosa); color: #fff; box-shadow: 0 0 10px rgba(255, 43, 214, 0.45); }
+.dia.te-fet { background: rgba(57, 255, 160, 0.08); border-color: rgba(57, 255, 160, 0.5); }
+.dia.r-mig, .dia.r-inici, .dia.r-fi { background: rgba(255, 43, 214, 0.28); }
+.dia.avui { outline: 2px solid #fff; outline-offset: -4px; }
+.dia.sel { background: var(--rosa); color: #000; border-color: var(--rosa); box-shadow: 0 0 16px rgba(255, 43, 214, 0.8); }
+.dia.sel .punts i { background: #000; }
+.punts { display: flex; gap: 2px; height: 5px; }
+.punts i, .llegenda i { display: inline-block; width: 5px; height: 5px; border-radius: 50%; }
+.p-ev { background: var(--rosa); }
+.p-ap { background: #00e5ff; }
+.p-fet { background: var(--verd); }
+.llegenda { display: flex; gap: 14px; justify-content: center; font-size: 11px; color: var(--suau); margin-top: 8px; }
+.llegenda i { width: 7px; height: 7px; margin-right: 3px; }
+.agenda-item .mini-fet { flex: none; padding: 6px 10px; border-radius: 10px; border: 1.5px solid var(--rosa); color: var(--rosa); font-size: 12px; font-weight: 700; }
+.agenda-item.pagat .mini-fet { background: var(--verd); border-color: var(--verd); color: #000; }
+.agenda-item.pagat .t { color: #9fdcbf; }

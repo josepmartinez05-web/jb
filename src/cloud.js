@@ -4,6 +4,8 @@
 //   config/push     = { vapid: {publicKey, privateKey}, subs: { id: {persona, endpoint, keys, dispositiu} }, servidor, resumEnviat }
 //   moviments/{id}  = despesa { tipus:'despesa', concepte, import (cèntims), pagador, percentBali, categoria, data, creat, creatPer }
 //                     pagament { tipus:'pagament', import, de, a, estat:'pendent'|'confirmat'|'rebutjat', data, creat, creatPer }
+//   agenda/{id}     = apunt { tipus:'apunt', text, data? (AAAA-MM-DD), fet, fetPer, creatPer, creat }
+//                     event { tipus:'event', text, data, dataFi?, creatPer, creat }  ← calendari
 //   avisos/{id}     = { per: 'bali'|'julia', titol, cos, tag, url, creat }  ← GitHub els envia al mòbil i els esborra
 (function () {
   'use strict';
@@ -38,6 +40,7 @@
   const refPush = () => FB.doc(db, 'config', 'push');
   const colMov = () => FB.collection(db, 'moviments');
   const colAvisos = () => FB.collection(db, 'avisos');
+  const colAgenda = () => FB.collection(db, 'agenda');
   const correuActual = () => ((auth && auth.currentUser && auth.currentUser.email) || '').toLowerCase();
 
   // ---------- Comptes ----------
@@ -97,20 +100,34 @@
     );
   }
 
-  // Guarda un canvi i, a la vegada, deixa l'avís per a l'altra persona (tot junt o res)
+  function escoltarAgenda(cb, err) {
+    return FB.onSnapshot(
+      colAgenda(),
+      (s) => {
+        const llista = s.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }), _pendent: d.metadata.hasPendingWrites }));
+        const nous = s.docChanges().filter((c) => c.type === 'added').map((c) => ({ id: c.doc.id, ...c.doc.data({ serverTimestamps: 'estimate' }) }));
+        cb(llista, nous, s.metadata.fromCache);
+      },
+      err
+    );
+  }
+
+  // Guarda un canvi i, a la vegada, deixa l'avís per a l'altra persona (tot junt o res).
+  // operacio.col = 'moviments' (per defecte) o 'agenda'. operacio.ids = diversos documents a esborrar.
   function escriure(operacio, avis) {
     const b = FB.writeBatch(db);
+    const col = operacio.col || 'moviments';
     let id = null;
     if (operacio.tipus === 'nou') {
-      const r = FB.doc(colMov());
+      const r = FB.doc(FB.collection(db, col));
       id = r.id;
       b.set(r, { ...operacio.dades, creat: FB.serverTimestamp() });
     } else if (operacio.tipus === 'canvi') {
       id = operacio.id;
-      b.update(FB.doc(db, 'moviments', operacio.id), { ...operacio.dades, modificat: FB.serverTimestamp() });
+      b.update(FB.doc(db, col, operacio.id), { ...operacio.dades, modificat: FB.serverTimestamp() });
     } else if (operacio.tipus === 'esborrar') {
+      for (const x of operacio.ids || [operacio.id]) b.delete(FB.doc(db, col, x));
       id = operacio.id;
-      b.delete(FB.doc(db, 'moviments', operacio.id));
     }
     if (avis) b.set(FB.doc(colAvisos()), { ...avis, creat: FB.serverTimestamp() });
     // Amb mala connexió, Firebase ho guarda al mòbil i ho envia després: no cal esperar
@@ -165,7 +182,7 @@
 
   window.Cloud = {
     configurat, init, onAuth, entrar, crearCompte, sortir, recuperar, missatgeError, correuActual,
-    escoltarParella, reclamar, escoltarMoviments, escriure, escoltarPush, prepararVapid, guardarSub, treureSub,
+    escoltarParella, reclamar, escoltarMoviments, escoltarAgenda, escriure, escoltarPush, prepararVapid, guardarSub, treureSub,
     crearCompteAvisos, EMU,
   };
 })();
