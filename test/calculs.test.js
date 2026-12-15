@@ -71,3 +71,15 @@ test('resum del mes per categories', () => {
   assert.strictEqual(C.mesAnterior('2026-01'), '2025-12');
   assert.strictEqual(C.mesSeguent('2026-12'), '2027-01');
 });
+
+test("número de la icona: Bizums per confirmar + apunts pendents", () => {
+  const movs = [
+    { tipus: 'pagament', de: 'julia', a: 'bali', import: 4000, estat: 'pendent' },
+    { tipus: 'pagament', de: 'julia', a: 'bali', import: 1000, estat: 'confirmat' },
+    { tipus: 'despesa', pagador: 'bali', import: 1000, percentBali: 50 },
+  ];
+  const agenda = [{ tipus: 'apunt', text: 'paper', fet: false }, { tipus: 'apunt', text: 'llet', fet: true }, { tipus: 'event', text: 'Itàlia', data: '2026-12-26' }, { tipus: 'apunt', text: 'DNI' }];
+  assert.strictEqual(C.pendents(movs, agenda, 'bali'), 3);
+  assert.strictEqual(C.pendents(movs, agenda, 'julia'), 2);
+  assert.strictEqual(C.pendents([], [], 'julia'), 0);
+});

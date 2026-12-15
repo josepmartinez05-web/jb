@@ -188,6 +188,7 @@
     }
     if (!estat.jo) return pintarTria();
     pintarPrincipal();
+    actualitzarInsignia();
   }
 
   function pintarEntrar() {
@@ -403,6 +404,16 @@
     app.querySelectorAll('[data-mov]').forEach((b) => (b.onclick = () => obrirMoviment(b.dataset.mov)));
     app.querySelectorAll('[data-confirma]').forEach((b) => (b.onclick = () => respondrePagament(b.dataset.confirma, true)));
     app.querySelectorAll('[data-rebutja]').forEach((b) => (b.onclick = () => respondrePagament(b.dataset.rebutja, false)));
+  }
+
+  // ---------- Número a la icona de l'app (iPhone i Android amb l'app instal·lada) ----------
+  let insigniaActual = null;
+  function actualitzarInsignia() {
+    if (!estat.carregat || !estat.agendaCarregada || !('setAppBadge' in navigator)) return;
+    const n = C.pendents(estat.moviments, estat.agenda, estat.jo);
+    if (n === insigniaActual) return;
+    insigniaActual = n;
+    (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
   }
 
   // ---------- 📝 Apunts (per no oblidar) ----------

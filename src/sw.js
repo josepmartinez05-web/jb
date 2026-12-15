@@ -39,15 +39,20 @@ self.addEventListener('push', (e) => {
   } catch (_) {
     d = { titol: 'J & B', cos: e.data ? e.data.text() : '' };
   }
+  // Número a la icona de l'app (el calcula GitHub per a cada persona)
+  const insignia =
+    typeof d.insignia === 'number' && self.navigator && 'setAppBadge' in self.navigator
+      ? (d.insignia > 0 ? self.navigator.setAppBadge(d.insignia) : self.navigator.clearAppBadge()).catch(() => {})
+      : Promise.resolve();
   e.waitUntil(
-    self.registration.showNotification(d.titol || 'J & B', {
+    insignia.then(() => self.registration.showNotification(d.titol || 'J & B', {
       body: d.cos || '',
       icon: 'icons/icon-192.png',
       badge: 'icons/icon-192.png',
       tag: d.tag || undefined,
       renotify: !!d.tag,
       data: { url: d.url || './' },
-    })
+    }))
   );
 });
 

@@ -86,9 +86,16 @@ async function main() {
       // Cua d'avisos
       const cua = await getDocs(collection(db, 'avisos'));
       let enviats = 0;
+      // Número per a la icona de l'app de cada persona (només es calcula si hi ha avisos per enviar)
+      let insignies = {};
+      if (cua.size) {
+        const movs = (await getDocs(collection(db, 'moviments'))).docs.map((d) => d.data());
+        const agenda = (await getDocs(collection(db, 'agenda'))).docs.map((d) => d.data());
+        for (const p of C.PERSONES) insignies[p] = C.pendents(movs, agenda, p);
+      }
       for (const d of cua.docs) {
         const a = d.data();
-        if (C.PERSONES.includes(a.per)) enviats += await enviar([a.per], { titol: a.titol, cos: a.cos, tag: a.tag, url: a.url });
+        if (C.PERSONES.includes(a.per)) enviats += await enviar([a.per], { titol: a.titol, cos: a.cos, tag: a.tag, url: a.url, insignia: insignies[a.per] });
         await deleteDoc(d.ref);
       }
       informe.push(`${cua.size} avís(os) a la cua, ${enviats} entregat(s)`);

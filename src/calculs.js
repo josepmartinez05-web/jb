@@ -116,8 +116,15 @@
     };
   }
 
+  // Número de la icona de l'app: Bizums que aquesta persona ha de confirmar + apunts pendents
+  function pendents(moviments, agenda, persona) {
+    const bizums = (moviments || []).filter((m) => m.tipus === 'pagament' && m.estat === 'pendent' && m.a === persona).length;
+    const apunts = (agenda || []).filter((a) => a.tipus === 'apunt' && !a.fet).length;
+    return bizums + apunts;
+  }
+
   const api = {
-    PERSONES, NOMS, CATEGORIES, MESOS, altra, categoria, aCentims, euros, parts, deuteDespesa,
+    pendents, PERSONES, NOMS, CATEGORIES, MESOS, altra, categoria, aCentims, euros, parts, deuteDespesa,
     saldo, estatSaldo, clauMes, nomMes, mesAnterior, mesSeguent, resumMes,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
