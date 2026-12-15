@@ -1,0 +1,19 @@
+{
+  "name": "jb",
+  "productName": "J & B",
+  "version": "1.0.0",
+  "private": true,
+  "description": "J & B: despeses compartides de Bali i Julia",
+  "scripts": {
+    "build:firebase": "esbuild cloud/firebase-entry.js --bundle --format=iife --global-name=FB --minify --target=safari15,chrome110 --outfile=src/vendor/firebase.js",
+    "build:web": "node scripts/build-web.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "firebase": "^11.0.0",
+    "web-push": "^3.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  }
+}

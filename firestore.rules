@@ -1,0 +1,67 @@
+rules_version = '2';
+// Reglas de seguridad de J & B.
+// config/parella guarda el correo de Bali, el de Julia y el de la cuenta de avisos (robot).
+// Solo Bali y Julia pueden ver y cambiar los gastos. La cuenta de avisos solo lee lo necesario para enviar los avisos.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function correo() {
+      return request.auth.token.email.lower();
+    }
+    function parella() {
+      return get(/databases/$(database)/documents/config/parella).data;
+    }
+    function existeixParella() {
+      return exists(/databases/$(database)/documents/config/parella);
+    }
+    function esMembre() {
+      return request.auth != null && existeixParella()
+        && (correo() == parella().bali || correo() == parella().julia);
+    }
+    function esRobot() {
+      return request.auth != null && existeixParella() && parella().robot != null && correo() == parella().robot;
+    }
+
+    match /config/parella {
+      // Se puede leer mientras quede un hueco libre (para elegir "Soy Bali / Soy Julia") o si eres de la pareja
+      allow read: if request.auth != null && (resource == null
+        || resource.data.bali == null || resource.data.julia == null
+        || correo() == resource.data.bali || correo() == resource.data.julia || correo() == resource.data.robot);
+      // La primera persona que entra crea el documento con su nombre
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['bali', 'julia', 'robot'])
+        && request.resource.data.robot == null
+        && ((request.resource.data.bali == correo() && request.resource.data.julia == null)
+          || (request.resource.data.julia == correo() && request.resource.data.bali == null));
+      allow update: if request.auth != null && request.resource.data.keys().hasOnly(['bali', 'julia', 'robot']) && (
+        // Ocupar el hueco libre (la segunda persona)
+        (resource.data.bali == null && request.resource.data.bali == correo()
+          && resource.data.julia != correo()
+          && request.resource.data.julia == resource.data.julia && request.resource.data.robot == resource.data.robot)
+        || (resource.data.julia == null && request.resource.data.julia == correo()
+          && resource.data.bali != correo()
+          && request.resource.data.bali == resource.data.bali && request.resource.data.robot == resource.data.robot)
+        // Bali o Julia cambian la cuenta de avisos
+        || (esMembre() && request.resource.data.bali == resource.data.bali && request.resource.data.julia == resource.data.julia)
+      );
+      allow delete: if false;
+    }
+
+    match /config/push {
+      allow read, write: if esMembre() || esRobot();
+    }
+
+    match /moviments/{id} {
+      allow read: if esMembre() || esRobot();
+      allow create, update: if esMembre()
+        && request.resource.data.tipus in ['despesa', 'pagament']
+        && request.resource.data.import is int && request.resource.data.import > 0;
+      allow delete: if esMembre();
+    }
+
+    // Cola de avisos: la app los deja aquí y GitHub los envía al móvil de la otra persona
+    match /avisos/{id} {
+      allow create: if esMembre() && request.resource.data.per in ['bali', 'julia'];
+      allow read, delete: if esMembre() || esRobot();
+    }
+  }
+}

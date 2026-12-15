@@ -1,0 +1,47 @@
+name: Avisos
+
+# Envia als mòbils els avisos de J & B (despeses noves, Bizums, resum del mes),
+# sense que calgui cap ordinador encès. Es revisa cada 5 minuts.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      prova:
+        description: 'Envia només un avís de prova als mòbils'
+        type: boolean
+        default: false
+
+concurrency:
+  group: avisos
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  avisos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Envia els avisos
+        env:
+          AVISOS_CLAU: ${{ secrets.AVISOS_CLAU }}
+          AVIS_PROVA: ${{ inputs.prova && '1' || '0' }}
+        run: node scripts/avisos.js
+      # GitHub para les tasques programades si el repositori no té canvis en 60 dies: un cop al dia la tornem a activar
+      - name: Mantén els avisos actius
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "$(date -u +%H%M)" \> "0254" ] && [ "$(date -u +%H%M)" \< "0300" ]; then
+            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/avisos.yml/enable" && echo "Avisos mantinguts actius"
+          fi
